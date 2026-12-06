@@ -2,8 +2,10 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "accounting-backend",
   "main": "worker.py",
-  "compatibility_date": "2026-12-06",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_date": "2026-09-07",
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
