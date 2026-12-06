@@ -1,8 +1,0 @@
-# Local FastAPI development only. Cloudflare deployment uses pyproject.toml + pywrangler.
-fastapi==0.115.12
-uvicorn[standard]==0.34.2
-SQLAlchemy==2.0.40
-psycopg[binary]==3.2.10
-pydantic==2.11.3
-pydantic-settings==2.8.1
-email-validator==2.2.0
