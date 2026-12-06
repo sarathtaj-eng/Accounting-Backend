@@ -10,6 +10,16 @@ This package adapts the existing FastAPI API to Cloudflare Python Workers and co
 - Existing Hyperdrive configuration ID is set in `wrangler.jsonc`.
 - No database password is stored in this repository. Credentials are supplied by the Hyperdrive binding.
 
+## Cloudflare Git integration build settings
+
+In the Cloudflare Worker dashboard, open **Settings → Builds → Build configuration** and set:
+
+- **Build command:** `uv sync`
+- **Deploy command:** `uv run pywrangler deploy`
+- **Root directory:** `/`
+
+These explicit commands are important. Do not use `pip install -r requirements.txt` or `npx wrangler deploy` for this Python Worker. The `requirements.txt` file is retained only for traditional local FastAPI development. The project is pinned to Python 3.13 (`>=3.13,<3.14`) to avoid selecting Python 3.14 in a generic build environment.
+
 ## Deploy using Python Workers
 
 Cloudflare Python Workers are deployed with `pywrangler`, not by treating this repository as a conventional Uvicorn server. Install Node.js and `uv`, then run:
