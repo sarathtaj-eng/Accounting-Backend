@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+import asyncio
 import time
 import uuid
 from datetime import datetime, timezone
@@ -49,7 +49,7 @@ class Enquiry(Base):
 # Build the SQLAlchemy engine lazily from that binding; never put credentials in source.
 _engine = None
 _schema_ready = False
-_db_lock = __import__("threading").RLock()
+_db_lock = asyncio.Lock()
 
 def get_engine(request: Request):
     global _engine
@@ -76,28 +76,31 @@ def get_engine(request: Request):
 
 def ensure_schema(request: Request) -> None:
     global _schema_ready
-    with _db_lock:
-        if not _schema_ready:
-            Base.metadata.create_all(bind=get_engine(request))
-            _schema_ready = True
+    if not _schema_ready:
+        Base.metadata.create_all(bind=get_engine(request))
+        _schema_ready = True
 
-def save_enquiry(request: Request, enquiry_type: str, payload: dict[str, Any], name=None, email=None, phone=None, business_name=None):
-    ensure_schema(request)
-    reference = f"BNX-{uuid.uuid4().hex[:10].upper()}"
-    SessionLocal = sessionmaker(bind=get_engine(request), autoflush=False, autocommit=False)
-    with SessionLocal() as db:
-        record = Enquiry(
-            reference=reference,
-            enquiry_type=enquiry_type,
-            name=name,
-            email=str(email) if email else None,
-            phone=phone,
-            business_name=business_name,
-            payload=payload,
-        )
-        db.add(record)
-        db.commit()
-    return reference
+
+async def save_enquiry(request: Request, enquiry_type: str, payload: dict[str, Any], name=None, email=None, phone=None, business_name=None):
+    # Cloudflare Python Workers require synchronous database operations to be
+    # serialized. The asyncio lock protects engine/schema/session operations.
+    async with _db_lock:
+        ensure_schema(request)
+        reference = f"BNX-{uuid.uuid4().hex[:10].upper()}"
+        SessionLocal = sessionmaker(bind=get_engine(request), autoflush=False, autocommit=False)
+        with SessionLocal() as db:
+            record = Enquiry(
+                reference=reference,
+                enquiry_type=enquiry_type,
+                name=name,
+                email=str(email) if email else None,
+                phone=phone,
+                business_name=business_name,
+                payload=payload,
+            )
+            db.add(record)
+            db.commit()
+        return reference
 
 
 class QuoteRequest(BaseModel):
@@ -162,7 +165,7 @@ def health():
 
 
 @app.post("/api/quotes", status_code=201)
-def create_quote(data: QuoteRequest, request: Request):
+async def create_quote(data: QuoteRequest, request: Request):
     enforce_rate_limit(request)
     if data.website:
         # Honeypot field: quietly accept bot submissions without storing them.
@@ -170,25 +173,25 @@ def create_quote(data: QuoteRequest, request: Request):
     if not data.consent:
         raise HTTPException(status_code=400, detail="Consent is required before submitting an enquiry.")
     payload = data.model_dump(mode="json")
-    reference = save_enquiry(request, "quote", payload, data.name, data.email, data.phone, data.business_name)
+    reference = await save_enquiry(request, "quote", payload, data.name, data.email, data.phone, data.business_name)
     return {"status": "received", "reference": reference}
 
 
 @app.post("/api/contacts", status_code=201)
-def create_contact(data: ContactRequest, request: Request):
+async def create_contact(data: ContactRequest, request: Request):
     enforce_rate_limit(request)
     if data.website:
         return {"status": "received", "reference": "BNX-RECEIVED"}
     payload = data.model_dump(mode="json")
-    reference = save_enquiry(request, "contact", payload, data.name, data.email, data.phone)
+    reference = await save_enquiry(request, "contact", payload, data.name, data.email, data.phone)
     return {"status": "received", "reference": reference}
 
 
 @app.post("/api/assessments", status_code=201)
-def create_assessment(data: AssessmentRequest, request: Request):
+async def create_assessment(data: AssessmentRequest, request: Request):
     enforce_rate_limit(request)
     if data.website:
         return {"status": "received", "reference": "BNX-RECEIVED"}
     payload = data.model_dump(mode="json")
-    reference = save_enquiry(request, "assessment", payload)
+    reference = await save_enquiry(request, "assessment", payload)
     return {"status": "received", "reference": reference}
