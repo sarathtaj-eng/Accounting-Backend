@@ -57,22 +57,24 @@ def get_engine(request: Request):
     if env is None or not hasattr(env, "HYPERDRIVE"):
         raise HTTPException(status_code=503, detail="Database binding HYPERDRIVE is not available.")
     hd = env.HYPERDRIVE
-    with _db_lock:
-        if _engine is None:
-            url = URL.create(
-                drivername="postgresql+psycopg",
-                username=hd.user,
-                password=hd.password,
-                host=hd.host,
-                port=int(hd.port),
-                database=hd.database,
-            )
-            _engine = create_engine(
-                url,
-                poolclass=NullPool,
-                connect_args={"sslmode": "disable"},
-            )
-        return _engine
+    # Engine creation is called from ensure_schema/save_enquiry while the
+    # async database lock is already held. Do not use asyncio.Lock with a
+    # synchronous "with" statement.
+    if _engine is None:
+        url = URL.create(
+            drivername="postgresql+psycopg",
+            username=hd.user,
+            password=hd.password,
+            host=hd.host,
+            port=int(hd.port),
+            database=hd.database,
+        )
+        _engine = create_engine(
+            url,
+            poolclass=NullPool,
+            connect_args={"sslmode": "disable"},
+        )
+    return _engine
 
 def ensure_schema(request: Request) -> None:
     global _schema_ready
