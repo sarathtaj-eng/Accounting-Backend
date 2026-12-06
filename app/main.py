@@ -10,7 +10,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import DateTime, Integer, String, create_engine, select
+from sqlalchemy import DateTime, Integer, String, create_engine
+from sqlalchemy.engine import URL
+from sqlalchemy.pool import NullPool
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -19,7 +21,7 @@ class Settings(BaseSettings):
     app_name: str = "BizNexa API"
     environment: str = "development"
     database_url: str = "postgresql+psycopg://postgres:change_me@localhost:5432/biznexa"
-    cors_origins: str = "http://localhost:5500,http://127.0.0.1:5500"
+    cors_origins: str = "https://accounting.sarathtaj.workers.dev,http://localhost:5500,http://127.0.0.1:5500"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
@@ -43,8 +45,59 @@ class Enquiry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+# Cloudflare injects the Hyperdrive binding into each ASGI request scope.
+# Build the SQLAlchemy engine lazily from that binding; never put credentials in source.
+_engine = None
+_schema_ready = False
+_db_lock = __import__("threading").RLock()
+
+def get_engine(request: Request):
+    global _engine
+    env = request.scope.get("env")
+    if env is None or not hasattr(env, "HYPERDRIVE"):
+        raise HTTPException(status_code=503, detail="Database binding HYPERDRIVE is not available.")
+    hd = env.HYPERDRIVE
+    with _db_lock:
+        if _engine is None:
+            url = URL.create(
+                drivername="postgresql+psycopg",
+                username=hd.user,
+                password=hd.password,
+                host=hd.host,
+                port=int(hd.port),
+                database=hd.database,
+            )
+            _engine = create_engine(
+                url,
+                poolclass=NullPool,
+                connect_args={"sslmode": "disable"},
+            )
+        return _engine
+
+def ensure_schema(request: Request) -> None:
+    global _schema_ready
+    with _db_lock:
+        if not _schema_ready:
+            Base.metadata.create_all(bind=get_engine(request))
+            _schema_ready = True
+
+def save_enquiry(request: Request, enquiry_type: str, payload: dict[str, Any], name=None, email=None, phone=None, business_name=None):
+    ensure_schema(request)
+    reference = f"BNX-{uuid.uuid4().hex[:10].upper()}"
+    SessionLocal = sessionmaker(bind=get_engine(request), autoflush=False, autocommit=False)
+    with SessionLocal() as db:
+        record = Enquiry(
+            reference=reference,
+            enquiry_type=enquiry_type,
+            name=name,
+            email=str(email) if email else None,
+            phone=phone,
+            business_name=business_name,
+            payload=payload,
+        )
+        db.add(record)
+        db.commit()
+    return reference
 
 
 class QuoteRequest(BaseModel):
@@ -103,29 +156,6 @@ def enforce_rate_limit(request: Request, limit: int = 12, window_seconds: int = 
     _hits[client_ip] = recent
 
 
-def save_enquiry(enquiry_type: str, payload: dict[str, Any], name=None, email=None, phone=None, business_name=None):
-    reference = f"BNX-{uuid.uuid4().hex[:10].upper()}"
-    with SessionLocal() as db:
-        record = Enquiry(
-            reference=reference,
-            enquiry_type=enquiry_type,
-            name=name,
-            email=str(email) if email else None,
-            phone=phone,
-            business_name=business_name,
-            payload=payload,
-        )
-        db.add(record)
-        db.commit()
-    return reference
-
-
-@app.on_event("startup")
-def startup() -> None:
-    # Convenient for first deployment. Use Alembic migrations for production schema changes.
-    Base.metadata.create_all(bind=engine)
-
-
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": settings.app_name, "environment": settings.environment}
@@ -140,7 +170,7 @@ def create_quote(data: QuoteRequest, request: Request):
     if not data.consent:
         raise HTTPException(status_code=400, detail="Consent is required before submitting an enquiry.")
     payload = data.model_dump(mode="json")
-    reference = save_enquiry("quote", payload, data.name, data.email, data.phone, data.business_name)
+    reference = save_enquiry(request, "quote", payload, data.name, data.email, data.phone, data.business_name)
     return {"status": "received", "reference": reference}
 
 
@@ -150,7 +180,7 @@ def create_contact(data: ContactRequest, request: Request):
     if data.website:
         return {"status": "received", "reference": "BNX-RECEIVED"}
     payload = data.model_dump(mode="json")
-    reference = save_enquiry("contact", payload, data.name, data.email, data.phone)
+    reference = save_enquiry(request, "contact", payload, data.name, data.email, data.phone)
     return {"status": "received", "reference": reference}
 
 
@@ -160,5 +190,5 @@ def create_assessment(data: AssessmentRequest, request: Request):
     if data.website:
         return {"status": "received", "reference": "BNX-RECEIVED"}
     payload = data.model_dump(mode="json")
-    reference = save_enquiry("assessment", payload)
+    reference = save_enquiry(request, "assessment", payload)
     return {"status": "received", "reference": reference}
