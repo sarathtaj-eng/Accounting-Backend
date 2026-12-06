@@ -48,3 +48,18 @@ The Worker must be connected to the existing `HYPERDRIVE` binding. Do not add a 
 ## Local traditional FastAPI development
 
 The `requirements.txt` file is retained for local Uvicorn development. For local development without Cloudflare bindings, set a private `DATABASE_URL` in `.env` and adapt the binding lookup for a local environment. Never commit `.env`.
+
+
+## Important Cloudflare deployment note
+
+Do not add a `requirements.txt` file to this repository. Pywrangler requires
+Python dependencies to be declared in `pyproject.toml` and exits if
+`requirements.txt` exists. The Cloudflare build settings should be:
+
+- Build command: `uv sync`
+- Deploy command: `uv run pywrangler deploy`
+- Root directory: `/`
+
+The existing `pyproject.toml` declares the runtime dependencies and
+`workers-py` tooling. For local development outside Cloudflare, install the
+runtime dependencies from `pyproject.toml` with `uv sync`.
