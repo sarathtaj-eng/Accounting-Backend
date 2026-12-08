@@ -1,8 +1,7 @@
-
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "accounting-backend",
-  "main": "worker.py",
+  "main": "src/worker.py",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": [
     "python_workers"
@@ -14,5 +13,4 @@
     }
   ]
 }
-
 
