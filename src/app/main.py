@@ -72,8 +72,8 @@ def get_engine(request: Request):
         _engine = create_engine(
             url,
             poolclass=NullPool,
-            connect_args={"sslmode": "disable"},
         )
+       
     return _engine
 
 def ensure_schema(request: Request) -> None:
