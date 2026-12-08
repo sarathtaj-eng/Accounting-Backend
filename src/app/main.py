@@ -164,7 +164,6 @@ def enforce_rate_limit(request: Request, limit: int = 12, window_seconds: int = 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": settings.app_name, "environment": settings.environment}
-
 @app.get("/api/db-health")
 async def db_health(request: Request):
     try:
@@ -186,17 +185,17 @@ async def db_health(request: Request):
         raise
 
     except Exception as exc:
-    print(
-        f"DB HEALTH ERROR: {type(exc).__name__}: {exc}"
-    )
-    raise HTTPException(
-        status_code=503,
-        detail={
-            "message": "Database connection failed",
-            "error_type": type(exc).__name__,
-            "error": str(exc)[:500]
-        }
-    )
+        print(f"DB HEALTH ERROR: {type(exc).__name__}: {exc}")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": "Database connection failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:500]
+            }
+        )
+
     
 @app.post("/api/quotes", status_code=201)
 async def create_quote(data: QuoteRequest, request: Request):
