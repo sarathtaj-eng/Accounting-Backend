@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import DateTime, Integer, String, create_engine
+from sqlalchemy import DateTime, Integer, String, create_engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.pool import NullPool
 from sqlalchemy.dialects.postgresql import JSONB
@@ -165,7 +165,31 @@ def enforce_rate_limit(request: Request, limit: int = 12, window_seconds: int = 
 def health():
     return {"status": "ok", "service": settings.app_name, "environment": settings.environment}
 
+@app.get("/api/db-health")
+async def db_health(request: Request):
+    try:
+        async with _db_lock:
+            engine = get_engine(request)
 
+            with engine.connect() as connection:
+                result = connection.execute(
+                    text("SELECT current_database(), CURRENT_TIMESTAMP")
+                ).one()
+
+            return {
+                "status": "connected",
+                "database": result[0],
+                "server_time": result[1].isoformat()
+            }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed. Check Hyperdrive configuration."
+        )
 @app.post("/api/quotes", status_code=201)
 async def create_quote(data: QuoteRequest, request: Request):
     enforce_rate_limit(request)
