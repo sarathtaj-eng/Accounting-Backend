@@ -20,7 +20,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 class Settings(BaseSettings):
     app_name: str = "BizNexa API"
     environment: str = "development"
-    database_url: str = "postgresql+psycopg://postgres:change_me@localhost:5432/biznexa"
+    database_url: str | None = None
     cors_origins: str = "https://accounting.sarathtaj.workers.dev,http://localhost:5500,http://127.0.0.1:5500"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
