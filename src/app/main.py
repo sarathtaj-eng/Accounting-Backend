@@ -185,11 +185,19 @@ async def db_health(request: Request):
     except HTTPException:
         raise
 
-    except Exception:
-        raise HTTPException(
-            status_code=503,
-            detail="Database connection failed. Check Hyperdrive configuration."
-        )
+    except Exception as exc:
+    print(
+        f"DB HEALTH ERROR: {type(exc).__name__}: {exc}"
+    )
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "message": "Database connection failed",
+            "error_type": type(exc).__name__,
+            "error": str(exc)[:500]
+        }
+    )
+    
 @app.post("/api/quotes", status_code=201)
 async def create_quote(data: QuoteRequest, request: Request):
     enforce_rate_limit(request)
