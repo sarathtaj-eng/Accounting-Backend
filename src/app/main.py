@@ -62,7 +62,7 @@ def get_engine(request: Request):
     # synchronous "with" statement.
     if _engine is None:
         url = URL.create(
-            drivername="postgresql+psycopg",
+            drivername="postgresql+pg8000",
             username=hd.user,
             password=hd.password,
             host=hd.host,
